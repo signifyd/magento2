@@ -11,6 +11,7 @@ use Signifyd\Connect\Logger\Logger;
 use Signifyd\Connect\Model\Api\Core\Client;
 use Signifyd\Connect\Model\Api\TransactionsFactory;
 use Signifyd\Connect\Model\CasedataFactory;
+use Signifyd\Connect\Model\Payment\AdyenCc\GatewayErrorCodeMapper;
 use Signifyd\Connect\Model\ResourceModel\Casedata as CasedataResourceModel;
 
 class TransactionPayment
@@ -61,6 +62,11 @@ class TransactionPayment
     public $client;
 
     /**
+     * @var GatewayErrorCodeMapper
+     */
+    public $gatewayErrorCodeMapper;
+
+    /**
      * TransactionPayment construct.
      *
      * @param StoreManagerInterface $storeManager
@@ -72,6 +78,7 @@ class TransactionPayment
      * @param QuoteResourceModel $quoteResourceModel
      * @param TransactionsFactory $transactionsFactory
      * @param Client $client
+     * @param GatewayErrorCodeMapper $gatewayErrorCodeMapper
      */
     public function __construct(
         StoreManagerInterface $storeManager,
@@ -82,7 +89,8 @@ class TransactionPayment
         QuoteFactory $quoteFactory,
         QuoteResourceModel $quoteResourceModel,
         TransactionsFactory $transactionsFactory,
-        Client $client
+        Client $client,
+        GatewayErrorCodeMapper $gatewayErrorCodeMapper
     )
     {
         $this->storeManager = $storeManager;
@@ -94,6 +102,7 @@ class TransactionPayment
         $this->quoteResourceModel = $quoteResourceModel;
         $this->transactionsFactory = $transactionsFactory;
         $this->client = $client;
+        $this->gatewayErrorCodeMapper = $gatewayErrorCodeMapper;
     }
 
 
@@ -152,40 +161,7 @@ class TransactionPayment
                     $case->setEntries("AdyenRefusedReason", $reason);
                     $this->casedataResourceModel->save($case);
 
-                    switch ($reason) {
-                        case "Expired Card":
-                            $signifydReason = "EXPIRED_CARD";
-                            break;
-
-                        case "Invalid Card Number":
-                            $signifydReason = "INCORRECT_NUMBER";
-                            break;
-
-                        case "Not enough balance":
-                            $signifydReason = "INSUFFICIENT_FUNDS";
-                            break;
-
-                        case "Acquirer Fraud":
-                        case "FRAUD":
-                        case "FRAUD-CANCELLED":
-                        case "Issuer Suspected Fraud":
-                            $signifydReason = "FRAUD_DECLINE";
-                            break;
-
-                        case "CVC Declined":
-                            $signifydReason = "INVALID_CVC";
-                            break;
-
-                        case "Restricted Card":
-                            $signifydReason = "RESTRICTED_CARD";
-                            break;
-
-                        default:
-                            $signifydReason = "CARD_DECLINED";
-                            break;
-                    }
-
-                    $adyenData['gatewayRefusedReason'] = $signifydReason;
+                    $adyenData['gatewayRefusedReason'] = ($this->gatewayErrorCodeMapper)($reason);
                     $adyenData['gateway'] = 'adyen_cc';
 
                     if (isset($response[0]['additionalData'])) {
