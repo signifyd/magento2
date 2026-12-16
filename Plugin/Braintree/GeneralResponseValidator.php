@@ -2,16 +2,11 @@
 
 namespace Signifyd\Connect\Plugin\Braintree;
 
-use Signifyd\Connect\Api\CasedataRepositoryInterface;
-use Signifyd\Connect\Helper\ConfigHelper;
-use Signifyd\Connect\Logger\Logger;
-use Signifyd\Connect\Model\Api\Core\Client;
-use Signifyd\Connect\Model\CasedataFactory;
-use Signifyd\Connect\Model\Casedata;
-use Magento\Store\Model\StoreManagerInterface;
 use Magento\Quote\Model\QuoteFactory;
 use Magento\Quote\Model\ResourceModel\Quote as QuoteResourceModel;
-use Signifyd\Connect\Model\Api\TransactionsFactory;
+use Signifyd\Connect\Api\CasedataRepositoryInterface;
+use Signifyd\Connect\Logger\Logger;
+use Signifyd\Connect\Model\TransactionIntegration;
 
 class GeneralResponseValidator
 {
@@ -21,19 +16,9 @@ class GeneralResponseValidator
     public $casedataRepository;
 
     /**
-     * @var CasedataFactory
-     */
-    public $casedataFactory;
-
-    /**
      * @var Logger
      */
     public $logger;
-
-    /**
-     * @var StoreManagerInterface
-     */
-    public $storeManager;
 
     /**
      * @var QuoteFactory
@@ -46,53 +31,31 @@ class GeneralResponseValidator
     public $quoteResourceModel;
 
     /**
-     * @var TransactionsFactory
+     * @var TransactionIntegration
      */
-    public $transactionsFactory;
-
-    /**
-     * @var ConfigHelper
-     */
-    public $configHelper;
-
-    /**
-     * @var Client
-     */
-    public $client;
+    public $transactionIntegration;
 
     /**
      * GenericResponseValidator constructor.
      *
      * @param CasedataRepositoryInterface $casedataRepository
-     * @param CasedataFactory $casedataFactory
      * @param Logger $logger
-     * @param StoreManagerInterface $storeManager
      * @param QuoteFactory $quoteFactory
      * @param QuoteResourceModel $quoteResourceModel
-     * @param TransactionsFactory $transactionsFactory
-     * @param ConfigHelper $configHelper
-     * @param Client $client
+     * @param TransactionIntegration $transactionIntegration
      */
     public function __construct(
         CasedataRepositoryInterface $casedataRepository,
-        CasedataFactory $casedataFactory,
         Logger $logger,
-        StoreManagerInterface $storeManager,
         QuoteFactory $quoteFactory,
         QuoteResourceModel $quoteResourceModel,
-        TransactionsFactory $transactionsFactory,
-        ConfigHelper $configHelper,
-        Client $client
+        TransactionIntegration $transactionIntegration
     ) {
         $this->casedataRepository = $casedataRepository;
-        $this->casedataFactory = $casedataFactory;
         $this->logger = $logger;
-        $this->storeManager = $storeManager;
         $this->quoteFactory = $quoteFactory;
         $this->quoteResourceModel = $quoteResourceModel;
-        $this->transactionsFactory = $transactionsFactory;
-        $this->configHelper = $configHelper;
-        $this->client = $client;
+        $this->transactionIntegration = $transactionIntegration;
     }
 
     /**
@@ -109,22 +72,6 @@ class GeneralResponseValidator
     public function beforeValidate($subject, array $validationSubject)
     {
         $this->logger->info("Braintree pre-authorization transaction validator");
-
-        $policyName = $this->configHelper->getPolicyName(
-            \Magento\Store\Model\ScopeInterface::SCOPE_STORES,
-            $this->storeManager->getStore()->getId()
-        );
-
-        $isPreAuth = $this->configHelper->getIsPreAuth(
-            $policyName,
-            'braintree',
-            \Magento\Store\Model\ScopeInterface::SCOPE_STORES,
-            $this->storeManager->getStore()->getId()
-        );
-
-        if ($isPreAuth === false) {
-            return null;
-        }
 
         $response = $this->subjectReader->readResponseObject($validationSubject);
 
@@ -182,21 +129,12 @@ class GeneralResponseValidator
                         break;
                 }
 
-                if ($case->getEntries('BraintreeRefusedReason') == $signifydReason) {
-                    return null;
-                }
-
                 $this->logger->info(
                     "collecting Braintree pre-authorization transaction data for case " . $case->getCode(),
                     ['entity' => $case]
                 );
 
                 $braintreeData = [];
-                $braintreeData['gatewayRefusedReason'] = $signifydReason;
-                $braintreeData['gateway'] = 'braintree';
-
-                $case->setEntries("BraintreeRefusedReason", $signifydReason);
-                $this->casedataRepository->save($case);
 
                 if (isset($responseBraintree['creditCard'])) {
                     $braintreeData['cardLast4'] = $responseBraintree['creditCard']['last4'] ?? null;
@@ -207,9 +145,8 @@ class GeneralResponseValidator
                 $quote = $this->quoteFactory->create();
                 $this->quoteResourceModel->load($quote, $case->getQuoteId());
 
-                $makeTransactions = $this->transactionsFactory->create();
-                $transaction = $makeTransactions($quote, $case->getCheckoutToken(), $braintreeData);
-                $this->client->postTransactionToSignifyd($transaction, $quote);
+                $this->transactionIntegration->setGatewayRefusedReason($signifydReason);
+                $this->transactionIntegration->submitToTransactionApi($braintreeData, $quote);
             }
         }
     }

@@ -1,14 +1,20 @@
 diff --git a/vendor/signifyd/module-connect/Model/ParadoxLabs/Authnetcim/Model/Gateway.php b/vendor/signifyd/module-connect/Model/ParadoxLabs/Authnetcim/Model/Gateway.php
 new file mode 100644
-index 0000000..0dbba48
+index 0000000..d6b4f99
 --- /dev/null
 +++ b/vendor/signifyd/module-connect/Model/ParadoxLabs/Authnetcim/Model/Gateway.php
-@@ -0,0 +1,113 @@
+@@ -0,0 +1,132 @@
 +<?php
 +
 +namespace Signifyd\Connect\Model\ParadoxLabs\Authnetcim\Model;
 +
++use Magento\Framework\HTTP\ClientInterfaceFactory;
++use Magento\Framework\Module\Dir;
++use Magento\Framework\Registry;
 +use ParadoxLabs\Authnetcim\Model\Gateway as ParadoxLabsGateway;
++use ParadoxLabs\TokenBase\Helper\Data;
++use ParadoxLabs\TokenBase\Model\Gateway\ResponseFactory;
++use ParadoxLabs\TokenBase\Model\Gateway\Xml;
 +use Signifyd\Connect\Model\TransactionIntegration;
 +
 +class Gateway extends ParadoxLabsGateway
@@ -19,17 +25,25 @@ index 0000000..0dbba48
 +    protected $transactionIntegration;
 +
 +    /**
-+     * CheckoutPaymentsDetailsHandler constructor.
++     * Gateway constructor.
++     *
 +     * @param TransactionIntegration $transactionIntegration
++     * @param Data $helper
++     * @param Xml $xml
++     * @param ResponseFactory $responseFactory
++     * @param ClientInterfaceFactory $communicatorFactory
++     * @param Dir $moduleDir
++     * @param Registry $registry
++     * @param array $data
 +     */
 +    public function __construct(
 +        TransactionIntegration $transactionIntegration,
-+        \ParadoxLabs\TokenBase\Helper\Data $helper,
-+        \ParadoxLabs\TokenBase\Model\Gateway\Xml $xml,
-+        \ParadoxLabs\TokenBase\Model\Gateway\ResponseFactory $responseFactory,
-+        \Magento\Framework\HTTP\ZendClientFactory $httpClientFactory,
-+        \Magento\Framework\Module\Dir $moduleDir,
-+        \Magento\Framework\Registry $registry,
++        Data $helper,
++        Xml $xml,
++        ResponseFactory $responseFactory,
++        ClientInterfaceFactory $communicatorFactory,
++        Dir $moduleDir,
++        Registry $registry,
 +        array $data = []
 +    ) {
 +        $this->transactionIntegration = $transactionIntegration;
@@ -37,13 +51,18 @@ index 0000000..0dbba48
 +            $helper,
 +            $xml,
 +            $responseFactory,
-+            $httpClientFactory,
++            $communicatorFactory,
 +            $moduleDir,
 +            $registry,
 +            $data
 +        );
 +    }
 +
++    /**
++     * Reports refused transactions to Signifyd before the default error handling runs.
++     *
++     * @return void
++     */
 +    protected function handleTransactionError()
 +    {
 +        if (empty($this->lastResponse) === false &&
@@ -117,16 +136,15 @@ index 0000000..0dbba48
 +        parent::handleTransactionError();
 +    }
 +}
-\ No newline at end of file
 diff --git a/vendor/signifyd/module-connect/etc/di.xml b/vendor/signifyd/module-connect/etc/di.xml
-index 7ab144e..0ed7291 100644
+index f81e5d0..c9eb99c 100644
 --- a/vendor/signifyd/module-connect/etc/di.xml
 +++ b/vendor/signifyd/module-connect/etc/di.xml
-@@ -178,6 +178,7 @@
+@@ -216,6 +216,7 @@
      </type>
-
+ 
      <!-- Preferences -->
 +    <preference for="ParadoxLabs\Authnetcim\Model\Gateway" type="Signifyd\Connect\Model\ParadoxLabs\Authnetcim\Model\Gateway" />
      <preference for="Magento\Reports\Block\Adminhtml\Shopcart\Abandoned\Grid" type="Signifyd\Connect\Block\Adminhtml\Shopcart\Abandoned\Grid" />
-     <preference for="Magento\Sales\Model\Order\Payment" type="Signifyd\Connect\Model\Magento\Sales\Model\Order\Payment" />
+     <preference for="Signifyd\Connect\Api\CasedataRepositoryInterface" type="Signifyd\Connect\Model\CasedataRepository"/>
      <preference for="Signifyd\Connect\Api\RerouteRepositoryInterface" type="Signifyd\Connect\Model\RerouteRepository"/>

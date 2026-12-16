@@ -5,31 +5,18 @@ namespace Signifyd\Connect\Plugin\Adyen\Payment\Gateway\Http\Client;
 use Adyen\Payment\Gateway\Http\Client\TransactionPayment as AdyenTransactionPayment;
 use Magento\Quote\Model\QuoteFactory;
 use Magento\Quote\Model\ResourceModel\Quote as QuoteResourceModel;
-use Magento\Store\Model\StoreManagerInterface;
-use Signifyd\Connect\Helper\ConfigHelper;
 use Signifyd\Connect\Logger\Logger;
-use Signifyd\Connect\Model\Api\Core\Client;
-use Signifyd\Connect\Model\Api\TransactionsFactory;
 use Signifyd\Connect\Model\CasedataFactory;
 use Signifyd\Connect\Model\Payment\AdyenCc\GatewayErrorCodeMapper;
 use Signifyd\Connect\Model\ResourceModel\Casedata as CasedataResourceModel;
+use Signifyd\Connect\Model\TransactionIntegration;
 
 class TransactionPayment
 {
     /**
-     * @var StoreManagerInterface
-     */
-    public $storeManager;
-
-    /**
      * @var Logger
      */
     public $logger;
-
-    /**
-     * @var ConfigHelper
-     */
-    public $configHelper;
 
     /**
      * @var CasedataFactory
@@ -52,59 +39,43 @@ class TransactionPayment
     public $quoteResourceModel;
 
     /**
-     * @var TransactionsFactory
-     */
-    public $transactionsFactory;
-
-    /**
-     * @var Client
-     */
-    public $client;
-
-    /**
      * @var GatewayErrorCodeMapper
      */
     public $gatewayErrorCodeMapper;
 
     /**
+     * @var TransactionIntegration
+     */
+    public $transactionIntegration;
+
+    /**
      * TransactionPayment construct.
      *
-     * @param StoreManagerInterface $storeManager
      * @param Logger $logger
-     * @param ConfigHelper $configHelper
      * @param CasedataFactory $casedataFactory
      * @param CasedataResourceModel $casedataResourceModel
      * @param QuoteFactory $quoteFactory
      * @param QuoteResourceModel $quoteResourceModel
-     * @param TransactionsFactory $transactionsFactory
-     * @param Client $client
      * @param GatewayErrorCodeMapper $gatewayErrorCodeMapper
+     * @param TransactionIntegration $transactionIntegration
      */
     public function __construct(
-        StoreManagerInterface $storeManager,
         Logger $logger,
-        ConfigHelper $configHelper,
         CasedataFactory $casedataFactory,
         CasedataResourceModel $casedataResourceModel,
         QuoteFactory $quoteFactory,
         QuoteResourceModel $quoteResourceModel,
-        TransactionsFactory $transactionsFactory,
-        Client $client,
-        GatewayErrorCodeMapper $gatewayErrorCodeMapper
-    )
-    {
-        $this->storeManager = $storeManager;
+        GatewayErrorCodeMapper $gatewayErrorCodeMapper,
+        TransactionIntegration $transactionIntegration
+    ) {
         $this->logger = $logger;
-        $this->configHelper = $configHelper;
         $this->casedataFactory = $casedataFactory;
         $this->casedataResourceModel = $casedataResourceModel;
         $this->quoteFactory = $quoteFactory;
         $this->quoteResourceModel = $quoteResourceModel;
-        $this->transactionsFactory = $transactionsFactory;
-        $this->client = $client;
         $this->gatewayErrorCodeMapper = $gatewayErrorCodeMapper;
+        $this->transactionIntegration = $transactionIntegration;
     }
-
 
     /**
      * After place request method.
@@ -112,30 +83,11 @@ class TransactionPayment
      * @param AdyenTransactionPayment $subject
      * @param mixed $response
      * @return mixed
-     * @throws \Magento\Framework\Exception\NoSuchEntityException
      */
     public function afterPlaceRequest(AdyenTransactionPayment $subject, $response)
     {
         try {
-            $storeId = $this->storeManager->getStore()->getId();
-            $policyName = $this->configHelper->getPolicyName(
-                \Magento\Store\Model\ScopeInterface::SCOPE_STORES,
-                $storeId
-            );
-            $isPreAuth = $this->configHelper->getIsPreAuth(
-                $policyName,
-                'adyen_cc',
-                \Magento\Store\Model\ScopeInterface::SCOPE_STORES,
-                $storeId
-            );
-
-            if ($isPreAuth === false && empty($response) === true) {
-                return null;
-            }
-
-            if (isset($response) &&
-                isset($response[0]) &&
-                isset($response[0]['merchantReference']) &&
+            if (isset($response[0]['merchantReference']) &&
                 isset($response[0]['resultCode']) &&
                 isset($response[0]['refusalReason'])
             ) {
@@ -148,21 +100,12 @@ class TransactionPayment
                 $this->casedataResourceModel->load($case, $orderIncrement, 'order_increment');
 
                 if ($case->isEmpty() === false && $resultCode === "Refused") {
-                    if ($case->getEntries('AdyenRefusedReason') == $reason) {
-                        return null;
-                    }
-
                     $this->logger->info(
                         "collecting Adyen pre-authorization transaction data for case " . $case->getCode(),
                         ['entity' => $case]
                     );
 
                     $adyenData = [];
-                    $case->setEntries("AdyenRefusedReason", $reason);
-                    $this->casedataResourceModel->save($case);
-
-                    $adyenData['gatewayRefusedReason'] = ($this->gatewayErrorCodeMapper)($reason);
-                    $adyenData['gateway'] = 'adyen_cc';
 
                     if (isset($response[0]['additionalData'])) {
                         $adyenData['cardLast4'] = $response[0]['additionalData']['cardSummary'] ?? null;
@@ -177,10 +120,11 @@ class TransactionPayment
 
                     $quote = $this->quoteFactory->create();
                     $this->quoteResourceModel->load($quote, $case->getQuoteId());
-                    $makeTransactions = $this->transactionsFactory->create();
-                    $transaction = $makeTransactions($quote, $case->getCheckoutToken(), $adyenData);
 
-                    $this->client->postTransactionToSignifyd($transaction, $quote);
+                    $this->transactionIntegration->setGatewayRefusedReason(
+                        ($this->gatewayErrorCodeMapper)($reason)
+                    );
+                    $this->transactionIntegration->submitToTransactionApi($adyenData, $quote);
                 }
             }
         } catch (\Exception $e) {

@@ -2,88 +2,25 @@
 
 namespace Signifyd\Connect\Plugin\Openpay\Cards\Model;
 
-use Signifyd\Connect\Api\CasedataRepositoryInterface;
-use Signifyd\Connect\Helper\ConfigHelper;
-use Signifyd\Connect\Model\Api\Core\Client;
-use Signifyd\Connect\Model\Api\TransactionsFactory;
-use Signifyd\Connect\Logger\Logger;
-use Signifyd\Connect\Model\CasedataFactory;
-use Magento\Store\Model\StoreManagerInterface;
 use Openpay\Cards\Model\Payment as OpenpayPayment;
-use Magento\Checkout\Model\Session as CheckoutSession;
+use Signifyd\Connect\Model\TransactionIntegration;
 
 class Payment
 {
     /**
-     * @var CasedataRepositoryInterface
+     * @var TransactionIntegration
      */
-    public $casedataRepository;
-
-    /**
-     * @var CasedataFactory
-     */
-    public $casedataFactory;
-
-    /**
-     * @var Logger
-     */
-    public $logger;
-
-    /**
-     * @var StoreManagerInterface
-     */
-    public $storeManager;
-
-    /**
-     * @var CheckoutSession
-     */
-    public $checkoutSession;
-
-    /**
-     * @var TransactionsFactory
-     */
-    public $transactionsFactory;
-
-    /**
-     * @var ConfigHelper
-     */
-    public $configHelper;
-
-    /**
-     * @var Client
-     */
-    public $client;
+    public $transactionIntegration;
 
     /**
      * Payment constructor.
      *
-     * @param CasedataRepositoryInterface $casedataRepository
-     * @param CasedataFactory $casedataFactory
-     * @param Logger $logger
-     * @param StoreManagerInterface $storeManager
-     * @param TransactionsFactory $transactionsFactory
-     * @param ConfigHelper $configHelper
-     * @param Client $client
-     * @param CheckoutSession $checkoutSession
+     * @param TransactionIntegration $transactionIntegration
      */
     public function __construct(
-        CasedataRepositoryInterface $casedataRepository,
-        CasedataFactory $casedataFactory,
-        Logger $logger,
-        StoreManagerInterface $storeManager,
-        TransactionsFactory $transactionsFactory,
-        ConfigHelper $configHelper,
-        Client $client,
-        CheckoutSession $checkoutSession
+        TransactionIntegration $transactionIntegration
     ) {
-        $this->casedataRepository = $casedataRepository;
-        $this->casedataFactory = $casedataFactory;
-        $this->logger = $logger;
-        $this->storeManager = $storeManager;
-        $this->checkoutSession = $checkoutSession;
-        $this->transactionsFactory = $transactionsFactory;
-        $this->configHelper = $configHelper;
-        $this->client = $client;
+        $this->transactionIntegration = $transactionIntegration;
     }
 
     /**
@@ -93,35 +30,13 @@ class Payment
      * @param mixed $e
      * @return null
      * @throws \Magento\Framework\Exception\AlreadyExistsException
+     * @throws \Magento\Framework\Exception\LocalizedException
      * @throws \Magento\Framework\Exception\NoSuchEntityException
+     * @throws \Signifyd\Core\Exceptions\ApiException
+     * @throws \Signifyd\Core\Exceptions\InvalidClassException
      */
     public function beforeError(OpenpayPayment $subject, $e)
     {
-        $policyName = $this->configHelper->getPolicyName(
-            \Magento\Store\Model\ScopeInterface::SCOPE_STORES,
-            $this->storeManager->getStore()->getId()
-        );
-
-        $isPreAuth = $this->configHelper->getIsPreAuth(
-            $policyName,
-            'openpay_cards',
-            \Magento\Store\Model\ScopeInterface::SCOPE_STORES,
-            $this->storeManager->getStore()->getId()
-        );
-
-        $quote = $this->checkoutSession->getQuote();
-
-        if ($isPreAuth === false || $quote->isEmpty()) {
-            return null;
-        }
-
-        /** @var \Signifyd\Connect\Model\Casedata $case */
-        $case = $this->casedataRepository->getByQuoteId($quote->getId());
-
-        if ($case->isEmpty()) {
-            return null;
-        }
-
         $signifydReason = null;
 
         switch ($e->getCode()) {
@@ -171,22 +86,9 @@ class Payment
                 break;
         }
 
-        if ($case->getEntries('OpenPayRefusedReason') == $signifydReason) {
-            $this->logger->info("Reason already send", ['entity' => $case]);
-            return null;
-        }
-
-        $openPayData = [];
-        $openPayData['gatewayRefusedReason'] = $signifydReason;
-        $openPayData['gatewayStatusMessage'] = $e->getDescription();
-        $openPayData['gateway'] = 'openpay_cards';
-
-        $case->setEntries("OpenPayRefusedReason", $signifydReason);
-        $this->casedataRepository->save($case);
-        $makeTransactions = $this->transactionsFactory->create();
-        $transaction = $makeTransactions($quote, $case->getCheckoutToken(), $openPayData);
-
-        $this->client->postTransactionToSignifyd($transaction, $quote);
+        $this->transactionIntegration->setGatewayRefusedReason($signifydReason);
+        $this->transactionIntegration->setGatewayStatusMessage($e->getDescription());
+        $this->transactionIntegration->submitToTransactionApi();
         return null;
     }
 }

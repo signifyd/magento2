@@ -120,3 +120,21 @@ class Payment
     }
 }
 ```
+
+### Optional arguments of submitToTransactionApi
+
+By default submitToTransactionApi() reads the quote from the checkout session and the payment method from that quote, so most integrations can call it with no arguments, like the example above. For flows where those defaults are not available, the method accepts three optional arguments:
+
+```php
+public function submitToTransactionApi(
+    array $paymentData = [],
+    ?Quote $quote = null,
+    ?string $paymentMethod = null
+)
+```
+
+- `$paymentData`: extra fields read from the gateway response, merged into the transaction data. Use it when the refusal response carries card details, e.g. `cardLast4`, `cardExpiryMonth` and `cardExpiryYear`, so they reach the transaction payload through the checkout payment details. The reason, message and gateway fields set by the integration always take precedence over keys with the same name passed here.
+
+- `$quote`: overrides the checkout session lookup. Use it on flows that run server to server with no checkout session, like webhook/notification controllers, passing the quote loaded from the Signifyd case (`$case->getQuoteId()`).
+
+- `$paymentMethod`: overrides the payment method read from the quote. Use it only when the quote genuinely has no payment method set, since it drives the pre-auth check, the duplicated reason check and the gateway field of the transaction; passing a value different from the quote payment method changes those behaviors. When both the argument and the quote payment method are empty, the method does nothing.

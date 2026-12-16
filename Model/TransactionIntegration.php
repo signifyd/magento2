@@ -3,6 +3,7 @@
 namespace Signifyd\Connect\Model;
 
 use Magento\Checkout\Model\Session as CheckoutSession;
+use Magento\Quote\Model\Quote;
 use Signifyd\Connect\Api\CasedataRepositoryInterface;
 use Signifyd\Connect\Helper\ConfigHelper;
 use Signifyd\Connect\Logger\Logger;
@@ -97,6 +98,16 @@ class TransactionIntegration
     /**
      * Submit to transaction api method.
      *
+     * The optional arguments cover gateways that can not rely on the defaults:
+     * $paymentData carries extra fields read from the gateway response (e.g. cardLast4,
+     * cardExpiryMonth, cardExpiryYear), $quote replaces the checkout session lookup on
+     * flows without a session (e.g. webhooks) and $paymentMethod replaces the quote
+     * payment method when the quote has none set. Each argument takes precedence over
+     * the default lookup when provided.
+     *
+     * @param array $paymentData extra fields merged into the transaction data
+     * @param Quote|null $quote overrides the checkout session quote
+     * @param string|null $paymentMethod overrides the quote payment method
      * @return null
      * @throws \Magento\Framework\Exception\AlreadyExistsException
      * @throws \Magento\Framework\Exception\LocalizedException
@@ -104,15 +115,18 @@ class TransactionIntegration
      * @throws \Signifyd\Core\Exceptions\ApiException
      * @throws \Signifyd\Core\Exceptions\InvalidClassException
      */
-    public function submitToTransactionApi()
-    {
-        $quote = $this->checkoutSession->getQuote();
+    public function submitToTransactionApi(
+        array $paymentData = [],
+        ?Quote $quote = null,
+        ?string $paymentMethod = null
+    ) {
+        $quote = $quote ?? $this->checkoutSession->getQuote();
 
         if ($quote->isEmpty()) {
             return null;
         }
 
-        $paymentMethod = $quote->getPayment()->getMethod();
+        $paymentMethod = empty($paymentMethod) ? $quote->getPayment()->getMethod() : $paymentMethod;
 
         if (empty($paymentMethod)) {
             return null;
@@ -158,7 +172,7 @@ class TransactionIntegration
         $case->setEntries($entryReasonField, $this->gatewayRefusedReason);
         $this->casedataRepository->save($case);
 
-        $data = [];
+        $data = $paymentData;
         $data['gatewayRefusedReason'] = $this->gatewayRefusedReason;
         $data['gatewayStatusMessage'] = $this->gatewayStatusMessage;
         $data['gateway'] = $paymentMethod;
