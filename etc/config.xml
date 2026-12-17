@@ -169,6 +169,18 @@
                     <signifyd_recordreturn_checker>Signifyd\Connect\Model\Payment\Stripe\Payments\RecordReturnChecker</signifyd_recordreturn_checker>
                 </stripe_payments>
 
+                <stripe_payments_express>
+                    <signifyd_recordreturn_checker>Signifyd\Connect\Model\Payment\Stripe\Payments\RecordReturnChecker</signifyd_recordreturn_checker>
+                </stripe_payments_express>
+
+                <stripe_payments_checkout>
+                    <signifyd_recordreturn_checker>Signifyd\Connect\Model\Payment\Stripe\Payments\RecordReturnChecker</signifyd_recordreturn_checker>
+                </stripe_payments_checkout>
+
+                <stripe_payments_invoice>
+                    <signifyd_recordreturn_checker>Signifyd\Connect\Model\Payment\Stripe\Payments\RecordReturnChecker</signifyd_recordreturn_checker>
+                </stripe_payments_invoice>
+
                 <payment_services_paypal_hosted_fields>
                     <signifyd_avs_ems_adapter>Signifyd\Connect\Model\Payment\PaymentServicesPaypal\AvsEmsCodeMapper</signifyd_avs_ems_adapter>
                     <signifyd_cvv_ems_adapter>Signifyd\Connect\Model\Payment\PaymentServicesPaypal\CvvEmsCodeMapper</signifyd_cvv_ems_adapter>
